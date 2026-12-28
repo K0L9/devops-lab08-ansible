@@ -248,22 +248,6 @@ ansible-playbook playbook.yml --tags deploy --limit web1  # nowy kod na jednym s
 
 \shot[0.55]{lab08_15_github.png}{Repozytorium projektu na GitHub}
 
-\section{Napotkane problemy i rozwiązania}
-\begin{itemize}
-  \item \textbf{Ansible ignoruje \texttt{ansible.cfg} na dysku Windows.} W WSL katalogi z \texttt{/mnt/c} mają prawa 777,
-        a Ansible nie wczytuje konfiguracji z katalogu, w którym każdy może pisać. Ścieżkę wskazuję jawnie
-        zmienną \texttt{ANSIBLE\_CONFIG} (plik \texttt{env.sh}). Z tego samego powodu ograniczyłem typy inventory do
-        \texttt{ini} i \texttt{yaml}, bo „wykonywalny” plik \texttt{hosts} mógłby zostać potraktowany jak skrypt.
-  \item \textbf{\texttt{No package matching 'curl' is available}.} Obraz hosta miał wyczyszczone listy pakietów, ale
-        katalog ze świeżą datą. Moduł \texttt{apt} z opcją \texttt{cache\_valid\_time} uznał listy za aktualne i pominął
-        \texttt{apt update}. Pomogło ustawienie starej daty katalogu w obrazie.
-  \item \textbf{Uprawnienia przy rotacji logów.} Plik podany w \texttt{StandardOutput=append:} tworzy systemd jako
-        \texttt{root}, a \texttt{logrotate} skonfigurowałem najpierw na użytkownika \texttt{notes}, który nie mógłby tego
-        pliku obciąć. Usunąłem dyrektywę \texttt{su}, a katalog logów należy teraz do \texttt{root}.
-  \item \textbf{systemd w kontenerze.} Wymaga trybu \texttt{-{}-privileged}, a taki kontener może zmieniać ustawienia
-        jądra wspólnego z WSL. Usługi, które to robią (np. \texttt{systemd-binfmt}, \texttt{systemd-sysctl}),
-        zablokowałem w obrazie. Takie hosty nadają się do ćwiczeń, nie na produkcję.
-\end{itemize}
 
 \section{Wnioski}
 \begin{itemize}

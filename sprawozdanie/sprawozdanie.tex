@@ -1,0 +1,280 @@
+% Sprawozdanie – DevOps, Laboratorium 8 (Ansible). Kompilacja: pdflatex x2
+\documentclass[11pt,a4paper]{article}
+\usepackage{../../tools/latex/devops-raport}
+
+\labnum{8}
+\labtopic{Automatyzacja procesu konfiguracji hostów\\[4pt] na przykładzie Ansible}
+\labdate{28 grudnia 2026}
+\labrepo{https://github.com/K0L9/devops-lab08-ansible}{github.com/K0L9/devops-lab08-ansible}
+
+\lstdefinelanguage{ansible}{morekeywords={hosts,roles,role,tasks,name,notify,loop,register,until,retries,delay,tags,mode,owner,group,src,dest,state,enabled,import_playbook,import_tasks},
+  sensitive=true, morecomment=[l]{\#}, morestring=[b]"}
+
+\begin{document}
+\maketitlepage
+
+\section{Cel ćwiczenia}
+Celem ćwiczenia było poznanie Ansible przez zbudowanie playbooka, który z czystych serwerów Ubuntu robi działające
+środowisko: instaluje bazę danych i aplikację, uruchamia ją jako usługę systemową oraz dba o jej logi i monitoring.
+Ważne było też, żeby playbook dało się bezpiecznie uruchamiać wielokrotnie i żeby zmieniał tylko to, co faktycznie
+wymaga zmiany.
+
+\section{Środowisko}
+\begin{table}[H]\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Element} & \textbf{Wersja / wartość} \\
+\midrule
+System operacyjny & Windows 11 Pro (10.0.26300) \\
+Maszyna sterująca & WSL2, Ubuntu 24.04.1 LTS \\
+Ansible & ansible-core 2.21.7, ansible-lint 26.11.1, Python 3.12.3 \\
+Hosty zarządzane & 3 kontenery Ubuntu 24.04 z systemd i SSH (Docker 28.2.2 w WSL) \\
+Aplikacja & Python 3.12, Flask 3.1, gunicorn 23, PostgreSQL 16 \\
+\midrule
+Repozytorium & \repolink \\
+\bottomrule
+\end{tabular}
+\caption{Środowisko pracy}
+\end{table}
+
+Ansible nie działa natywnie na Windows jako maszyna sterująca, dlatego uruchamiam go w WSL2.
+Role serwerów pełnią kontenery, w których działa pełny systemd i serwer SSH. Dla Ansible wyglądają one tak samo jak
+maszyny wirtualne, a tworzą się w kilka sekund.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\footnotesize,
+  b/.style={draw,thick,rounded corners=3pt,minimum width=3.6cm,minimum height=1cm,align=center},
+  e/.style={-{Stealth[length=5pt]},thick}]
+\node[b,fill=orange!18] (c) at (0,0) {\textbf{WSL2 Ubuntu}\\Ansible (sterująca)};
+\node[b,fill=blue!8] (w1) at (6,1.4) {\textbf{web1} 10.88.8.11\\notes-app :5000};
+\node[b,fill=blue!8] (w2) at (6,-1.4) {\textbf{web2} 10.88.8.12\\notes-app :5000};
+\node[b,fill=green!12] (d) at (11.3,0) {\textbf{db1} 10.88.8.21\\PostgreSQL :5432};
+\draw[e] (c) -- node[above,sloped] {SSH + sudo} (w1);
+\draw[e] (c) -- node[below,sloped] {SSH + sudo} (w2);
+\draw[e] (c) -- node[above,pos=0.42] {SSH + sudo} (d);
+\draw[e,dashed] (w1) -- node[above,sloped] {SQL} (d);
+\draw[e,dashed] (w2) -- node[below,sloped] {SQL} (d);
+\end{tikzpicture}
+\caption{Maszyna sterująca i trzy hosty zarządzane}
+\end{figure}
+
+\section{Realizacja}
+
+\subsection{Przygotowanie środowiska Ansible (punkt 1)}
+
+\paragraph{1a. Instalacja.} Ansible zainstalowałem przez \texttt{pip} w środowisku wirtualnym
+\texttt{\textasciitilde/ansible-venv}. Dzięki temu mam aktualną wersję, a pakiety systemowe Ubuntu pozostają nietknięte.
+Na hostach zarządzanych nie instaluje się żadnego agenta, wystarczą SSH i Python.
+
+\shot[0.9]{lab08_01_ansible_wersja.png}{Zainstalowany Ansible i ansible-lint na maszynie sterującej}
+
+\paragraph{1b. Plik hosts.} Hosty tworzy skrypt \texttt{hosts-docker/hosts.sh up}. Generuje on też klucz SSH
+\texttt{ed25519} i zapisuje klucze hostów w osobnym pliku \texttt{known\_hosts}, więc nie musiałem wyłączać weryfikacji
+hostów w SSH. W \texttt{inventory/hosts} są dwie grupy: \texttt{web} (aplikacja) i \texttt{db} (baza).
+Ansible loguje się na użytkownika \texttt{ansible} kluczem i podnosi uprawnienia przez \texttt{sudo}.
+
+\shot[0.9]{lab08_02_hosty_inventory.png}{Działające hosty, plik \texttt{inventory/hosts} i wynikający z niego podział na grupy}
+
+\paragraph{1c. Test połączenia.} Moduł \texttt{ping} nie wysyła pakietów ICMP. Loguje się przez SSH i uruchamia
+Pythona na hoście, więc odpowiedź \texttt{pong} potwierdza, że Ansible może tam pracować.
+
+\shot[0.9]{lab08_03_ping.png}{\texttt{ansible all -m ping}: wszystkie trzy hosty odpowiadają}
+
+\subsection{Struktura projektu (punkt 2)}
+
+\paragraph{2a--c. Katalogi.} Projekt ma katalog \texttt{playbooks} i pliki konfiguracyjne, a katalogi \texttt{tasks},
+\texttt{handlers}, \texttt{files} i \texttt{templates} są pogrupowane w \textbf{role}. To standardowy układ Ansible:
+rola to samodzielny klocek, którego można użyć ponownie w innym projekcie.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{p{5.2cm}p{9cm}}
+\toprule
+\textbf{Element} & \textbf{Rola} \\
+\midrule
+\texttt{ansible.cfg} & ścieżki do inventory, ról i hasła vaulta, ustawienia SSH i \texttt{become} \\
+\texttt{inventory/group\_vars/all} & zmienne wspólne oraz zaszyfrowane hasło bazy (\texttt{vault.yml}) \\
+\texttt{playbook.yml} & główny playbook: najpierw baza, potem aplikacja \\
+\texttt{playbooks/} & \texttt{db.yml}, \texttt{app.yml} i \texttt{verify.yml} (test całości) \\
+\texttt{roles/common} & pakiety podstawowe i strefa czasowa na każdym hoście \\
+\texttt{roles/postgres} & PostgreSQL, użytkownik i baza, dostęp tylko z serwerów \texttt{web} \\
+\texttt{roles/notes\_app} & aplikacja: kod, konfiguracja, usługa, logi, monitoring \\
+\bottomrule
+\end{tabular}
+\caption{Najważniejsze elementy projektu}
+\end{table}
+
+\shot[0.9]{lab08_04_struktura.png}{Pliki projektu w repozytorium}
+
+Hasło bazy jest losowe i zaszyfrowane przez \textbf{Ansible Vault}. Zaszyfrowany plik oraz hasło do niego są dodatkowo
+poza repozytorium, a w repozytorium jest tylko \texttt{vault.yml.example}.
+
+\subsection{Playbook (punkt 3)}
+
+\paragraph{3a. playbook.yml.} Główny plik łączy dwa playbooki. Kolejność jest istotna, bo aplikacja przy starcie
+zakłada tabelę w bazie:
+\begin{lstlisting}[language=ansible,caption={\texttt{playbook.yml}}]
+- name: Baza danych
+  ansible.builtin.import_playbook: playbooks/db.yml
+
+- name: Aplikacja
+  ansible.builtin.import_playbook: playbooks/app.yml
+\end{lstlisting}
+
+\paragraph{3b. Pakiety.} Moduł \texttt{apt} instaluje Pythona z \texttt{venv} na serwerach \texttt{web} i PostgreSQL 16
+na \texttt{db1}. Zapis \texttt{state: present} opisuje stan docelowy, więc jeśli pakiet już jest, Ansible nic nie robi.
+
+\paragraph{3c. Pliki aplikacji.} Kod aplikacji Flask z poprzednich laboratoriów leży w \texttt{files} roli.
+Playbook kopiuje go do \texttt{/opt/notes-app} i instaluje zależności w osobnym środowisku wirtualnym:
+\begin{lstlisting}[language=ansible,caption={\texttt{roles/notes\_app/tasks/deploy.yml} (fragment)}]
+- name: Skopiuj kod aplikacji
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ app_dir }}/"
+    owner: root
+    mode: "0644"
+  loop: [app, requirements.txt]
+  notify: Zrestartuj aplikację
+
+- name: Zainstaluj zależności w środowisku wirtualnym
+  ansible.builtin.pip:
+    requirements: "{{ app_dir }}/requirements.txt"
+    virtualenv: "{{ app_dir }}/venv"
+    virtualenv_command: python3 -m venv
+  notify: Zrestartuj aplikację
+\end{lstlisting}
+Pliki należą do \texttt{root}, a aplikacja działa jako użytkownik \texttt{notes} bez powłoki logowania.
+Nawet po włamaniu do aplikacji nie da się więc podmienić jej kodu.
+
+\paragraph{3d. Usługa systemowa.} Aplikację uruchamia \texttt{gunicorn} jako usługa systemd, z której definicji
+pochodzi ten fragment:
+\begin{lstlisting}[caption={Szablon \texttt{notes-app.service.j2} (fragment)}]
+[Service]
+User={{ app_user }}
+EnvironmentFile={{ app_conf_dir }}/{{ app_name }}.env
+ExecStart={{ app_dir }}/venv/bin/gunicorn --bind 0.0.0.0:{{ app_port }} --workers {{ app_workers }} "app:create_app()"
+Restart=on-failure
+StandardOutput=append:{{ app_log_dir }}/app.log
+NoNewPrivileges=true
+ProtectSystem=full
+\end{lstlisting}
+
+\subsection{Uruchomienie playbooka (punkt 4)}
+
+\paragraph{4a. Pierwsze uruchomienie.} Przed uruchomieniem sprawdziłem składnię i styl (\texttt{ansible-lint}).
+Na czystych hostach pełne wdrożenie trwało 4 min 23 s.
+
+\shot[0.9]{lab08_06_pierwsze_uruchomienie.png}{Koniec pierwszego przebiegu \texttt{ansible-playbook playbook.yml}: \texttt{failed=0} na wszystkich hostach}
+
+\paragraph{4b. Weryfikacja poprawności.} Najważniejszym testem playbooka jest \textbf{idempotencja}. Ponowne uruchomienie
+bez zmian w projekcie daje \texttt{changed=0} na każdym hoście, więc playbook można uruchamiać dowolnie często.
+
+\shot[0.9]{lab08_07_idempotencja.png}{Ponowne uruchomienie: \texttt{changed=0}, usługa nie jest restartowana}
+
+Osobny playbook \texttt{verify.yml} sprawdza całość z punktu widzenia użytkownika. Usługa ma być aktywna i włączona,
+\texttt{/health} ma potwierdzać połączenie z bazą, a notatka zapisana przez \texttt{web1} ma być widoczna także przez
+\texttt{web2}.
+
+\shot[0.9]{lab08_08_weryfikacja.png}{\texttt{playbooks/verify.yml}: oba serwery widzą tę samą notatkę}
+
+\paragraph{4c. Sprawdzenie na hoście docelowym.} Usługa działa, a plik z hasłem (\texttt{notes-app.env})
+mogą czytać tylko \texttt{root} i grupa \texttt{notes}.
+
+\shot[0.9]{lab08_09_usluga_na_hoscie.png}{Stan usługi \texttt{notes-app} oraz pliki aplikacji na \texttt{web1}}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.49\linewidth]{lab08_10a_web1.png}\hfill
+\includegraphics[width=0.49\linewidth]{lab08_10b_web2.png}
+\caption{Aplikacja w przeglądarce Windows: \texttt{web1} (port 8181) i \texttt{web2} (port 8182)}
+\end{figure}
+
+Usługa jest też włączona przy starcie systemu. Po restarcie serwera \texttt{web1} aplikacja i monitoring wstały same.
+
+\shot[0.9]{lab08_12_restart_serwera.png}{Restart serwera \texttt{web1}: usługa wraca bez udziału Ansible}
+
+\subsection{Rozszerzenie playbooka (punkt 5)}
+
+\paragraph{5a. Handler.} Handler to zadanie wykonywane tylko wtedy, gdy inne zadanie zgłosi zmianę przez
+\texttt{notify}. Nawet jeśli zmieni się kilka plików naraz, restart jest jeden:
+\begin{lstlisting}[language=ansible,caption={\texttt{roles/notes\_app/handlers/main.yml} (fragment)}]
+- name: Zrestartuj aplikację
+  ansible.builtin.systemd_service:
+    name: "{{ app_name }}"
+    state: restarted
+    daemon_reload: true
+\end{lstlisting}
+Handlery domyślnie działają na końcu playa. Przed testem \texttt{/health} wymuszam je przez
+\texttt{meta: flush\_handlers}, żeby sprawdzana była już nowa wersja.
+
+\paragraph{5b. Szablon konfiguracji.} Plik \texttt{/etc/notes-app/notes-app.env} powstaje z szablonu Jinja2:
+\begin{lstlisting}[caption={Szablon \texttt{notes-app.env.j2} (fragment)}]
+APP_ENV={{ app_env }}
+APP_VERSION={{ app_version }}
+DB_HOST={{ db_host }}
+POSTGRES_USER={{ db_user }}
+POSTGRES_PASSWORD={{ db_password }}
+\end{lstlisting}
+Adres bazy nie jest wpisany na stałe, tylko pochodzi z inventory. Działanie szablonu i handlera pokazuje zmiana wersji
+z 1.0.1 na 1.1.0: zmienia się plik, uruchamia się handler, a aplikacja zgłasza nową wersję.
+
+\shot[0.9]{lab08_11_handler_szablon.png}{Zmiana zmiennej \texttt{app\_version} i uruchomienie samej sekcji \texttt{config}: nowy plik, restart przez handler, wersja 1.1.0}
+
+\paragraph{5c. Logowanie.} Logi aplikacji trafiają do \texttt{/var/log/notes-app/app.log}. Playbook wgrywa też regułę
+\texttt{logrotate}: rotacja codziennie lub po przekroczeniu 10 MB, 7 skompresowanych archiwów. Sprawdziłem ją,
+wymuszając rotację. Po niej aplikacja nadal zapisuje do nowego, pustego pliku.
+
+\shot[0.9]{lab08_13_logi_logrotate.png}{Reguła \texttt{logrotate}, wymuszona rotacja i nowe wpisy w \texttt{app.log}}
+
+\paragraph{5c. Monitoring.} Timer systemd co 30 s uruchamia skrypt sprawdzający \texttt{/health}. Skrypt rozróżnia
+dwie sytuacje:
+\begin{itemize}
+  \item \textbf{brak odpowiedzi} dwa razy z rzędu oznacza zawieszoną aplikację, więc usługa jest restartowana;
+  \item \textbf{kod 503} oznacza niedostępną bazę. Restart aplikacji nic by nie dał, więc zapisywany jest tylko alarm.
+\end{itemize}
+Awarię samego procesu obsługuje systemd (\texttt{Restart=on-failure}). Monitoring wykrywa trudniejszy przypadek, gdy
+proces istnieje, ale nie odpowiada. Zasymulowałem obie awarie naraz: na około 50 s zatrzymałem PostgreSQL i zamroziłem
+aplikację na \texttt{web2} sygnałem \texttt{SIGSTOP}.
+
+\shot[0.9]{lab08_14_monitoring.png}{Timer monitoringu i dziennik awarii: na \texttt{web1} sam alarm, na \texttt{web2} automatyczny restart po dwóch próbach}
+
+\paragraph{5d. Tagi.} Każda sekcja playbooka ma tag, więc można uruchomić tylko potrzebną część.
+Sama zmiana konfiguracji (\texttt{-{}-tags config}) trwa 7 s zamiast 46 s dla całego playbooka.
+\begin{lstlisting}[language=bash]
+ansible-playbook playbook.yml --tags config               # tylko konfiguracja
+ansible-playbook playbook.yml --tags logging,monitoring   # logi i monitoring
+ansible-playbook playbook.yml --tags deploy --limit web1  # nowy kod na jednym serwerze
+\end{lstlisting}
+
+\shot[0.9]{lab08_05_skladnia_tagi.png}{Kontrola składni, \texttt{ansible-lint} bez uwag i lista dostępnych tagów}
+
+\shot[0.55]{lab08_15_github.png}{Repozytorium projektu na GitHub}
+
+\section{Napotkane problemy i rozwiązania}
+\begin{itemize}
+  \item \textbf{Ansible ignoruje \texttt{ansible.cfg} na dysku Windows.} W WSL katalogi z \texttt{/mnt/c} mają prawa 777,
+        a Ansible nie wczytuje konfiguracji z katalogu, w którym każdy może pisać. Ścieżkę wskazuję jawnie
+        zmienną \texttt{ANSIBLE\_CONFIG} (plik \texttt{env.sh}). Z tego samego powodu ograniczyłem typy inventory do
+        \texttt{ini} i \texttt{yaml}, bo „wykonywalny” plik \texttt{hosts} mógłby zostać potraktowany jak skrypt.
+  \item \textbf{\texttt{No package matching 'curl' is available}.} Obraz hosta miał wyczyszczone listy pakietów, ale
+        katalog ze świeżą datą. Moduł \texttt{apt} z opcją \texttt{cache\_valid\_time} uznał listy za aktualne i pominął
+        \texttt{apt update}. Pomogło ustawienie starej daty katalogu w obrazie.
+  \item \textbf{Uprawnienia przy rotacji logów.} Plik podany w \texttt{StandardOutput=append:} tworzy systemd jako
+        \texttt{root}, a \texttt{logrotate} skonfigurowałem najpierw na użytkownika \texttt{notes}, który nie mógłby tego
+        pliku obciąć. Usunąłem dyrektywę \texttt{su}, a katalog logów należy teraz do \texttt{root}.
+  \item \textbf{systemd w kontenerze.} Wymaga trybu \texttt{-{}-privileged}, a taki kontener może zmieniać ustawienia
+        jądra wspólnego z WSL. Usługi, które to robią (np. \texttt{systemd-binfmt}, \texttt{systemd-sysctl}),
+        zablokowałem w obrazie. Takie hosty nadają się do ćwiczeń, nie na produkcję.
+\end{itemize}
+
+\section{Wnioski}
+\begin{itemize}
+  \item Playbook opisuje stan docelowy, a nie listę komend. Dlatego ten sam plik służy do pierwszej instalacji,
+        aktualizacji i sprawdzenia, czy serwery nie odbiegają od opisu.
+  \item Dodanie kolejnego serwera aplikacji wymaga jednej linii w \texttt{inventory/hosts}. Reguły dostępu do bazy
+        wygenerują się same, bo szablon korzysta z listy hostów.
+  \item Handlery i idempotencja ograniczają przerwy w działaniu: usługa restartuje się tylko po rzeczywistej zmianie.
+  \item Sprawdzanie, czy proces istnieje, nie wystarcza. Dopiero odpytywanie \texttt{/health} wykryło aplikację, która
+        działała, ale nie odpowiadała.
+  \item Obecnie oba serwery są aktualizowane równocześnie, więc restart powoduje krótką przerwę. Rozwiązaniem jest
+        wdrażanie po jednym serwerze (\texttt{serial: 1}) za load balancerem, co wykorzystam w laboratorium 9.
+\end{itemize}
+\end{document}

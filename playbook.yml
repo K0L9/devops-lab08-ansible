@@ -1,0 +1,8 @@
+---
+# Główny playbook: ansible-playbook playbook.yml
+# Kolejność ma znaczenie: baza musi działać, zanim wystartuje aplikacja.
+- name: Baza danych
+  ansible.builtin.import_playbook: playbooks/db.yml
+
+- name: Aplikacja
+  ansible.builtin.import_playbook: playbooks/app.yml

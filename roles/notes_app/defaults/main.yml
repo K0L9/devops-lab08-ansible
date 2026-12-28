@@ -1,0 +1,18 @@
+---
+app_name: notes-app
+app_version: "1.1.0"
+app_env: production
+app_user: notes
+app_port: 5000
+app_workers: 2
+app_dir: "/opt/{{ app_name }}"
+app_conf_dir: "/etc/{{ app_name }}"
+app_log_dir: "/var/log/{{ app_name }}"
+
+# logowanie
+log_rotate_days: 7
+log_max_size: 10M
+
+# monitoring: co ile sprawdzać /health i po ilu porażkach restartować
+monitor_interval: 30s
+monitor_max_failures: 2

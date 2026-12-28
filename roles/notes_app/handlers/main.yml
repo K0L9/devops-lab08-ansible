@@ -1,0 +1,13 @@
+---
+# Handler wykonuje się tylko wtedy, gdy któreś zadanie z "notify" faktycznie coś zmieniło
+- name: Zrestartuj aplikację
+  ansible.builtin.systemd_service:
+    name: "{{ app_name }}"
+    state: restarted
+    daemon_reload: true
+
+- name: Zrestartuj timer monitoringu
+  ansible.builtin.systemd_service:
+    name: "{{ app_name }}-monitor.timer"
+    state: restarted
+    daemon_reload: true

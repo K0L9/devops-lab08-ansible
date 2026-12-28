@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Sprawdzenie stanu aplikacji {{ app_name }}
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/{{ app_name }}-monitor

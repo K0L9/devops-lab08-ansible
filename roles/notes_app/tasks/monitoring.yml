@@ -1,0 +1,25 @@
+---
+- name: Wgraj skrypt sprawdzający /health
+  ansible.builtin.template:
+    src: monitor.sh.j2
+    dest: "/usr/local/bin/{{ app_name }}-monitor"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Wgraj usługę i timer monitoringu
+  ansible.builtin.template:
+    src: "monitor.{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ app_name }}-monitor.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  notify: Zrestartuj timer monitoringu
+
+- name: Uruchom timer monitoringu
+  ansible.builtin.systemd_service:
+    name: "{{ app_name }}-monitor.timer"
+    state: started
+    enabled: true
+    daemon_reload: true

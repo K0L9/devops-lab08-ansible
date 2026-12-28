@@ -1,0 +1,28 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Sprawdza /health. Brak odpowiedzi {{ monitor_max_failures }} razy z rzędu -> restart usługi.
+# Kod 503 oznacza problem z bazą: restart aplikacji nic by nie dał, więc tylko zapisujemy alarm.
+STATE=/run/{{ app_name }}-monitor.failures
+LOG={{ app_log_dir }}/monitor.log
+
+log() {
+    echo "$(date '+%F %T') $1 $2" >> "$LOG"
+    logger -t {{ app_name }}-monitor -p "daemon.$3" "$1 $2"    # kopia w journalu systemd
+}
+
+code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:{{ app_port }}/health)
+
+case "$code" in
+    200) log OK "health=200" info; echo 0 > "$STATE" ;;
+    503) log ALARM "health=503 (brak połączenia z bazą)" err; echo 0 > "$STATE" ;;
+    *)
+        failures=$(( $(cat "$STATE" 2>/dev/null || echo 0) + 1 ))
+        log ALARM "brak poprawnej odpowiedzi (kod $code), próba $failures/{{ monitor_max_failures }}" err
+        if [ "$failures" -ge {{ monitor_max_failures }} ]; then
+            log RESTART "restart usługi {{ app_name }}" warning
+            systemctl restart {{ app_name }}
+            failures=0
+        fi
+        echo "$failures" > "$STATE"
+        ;;
+esac

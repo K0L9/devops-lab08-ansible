@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Cykliczne sprawdzanie aplikacji {{ app_name }}
+
+[Timer]
+OnActiveSec={{ monitor_interval }}
+OnUnitActiveSec={{ monitor_interval }}
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,47 @@
+---
+# Test całości: zapis przez pierwszy serwer, odczyt przez wszystkie (wspólna baza)
+- name: Weryfikacja działania aplikacji
+  hosts: web
+  gather_facts: false
+  become: false
+  vars:
+    base_url: "http://{{ ansible_host }}:5000"
+  tasks:
+    - name: Usługa notes-app jest aktywna i włączona
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - systemctl is-active notes-app
+        - systemctl is-enabled notes-app
+      changed_when: false
+
+    - name: Endpoint /health zwraca ok i połączenie z bazą
+      ansible.builtin.uri:
+        url: "{{ base_url }}/health"
+        return_content: true
+      register: health
+      failed_when: health.status != 200 or health.json.database != "connected"
+      delegate_to: localhost
+
+    - name: Zapis notatki przez pierwszy serwer
+      ansible.builtin.uri:
+        url: "{{ base_url }}/api/notes"
+        method: POST
+        body_format: json
+        body:
+          text: "notatka zapisana przez {{ inventory_hostname }}"
+        status_code: 201
+      register: note
+      run_once: true  # noqa: run-once[task]
+      delegate_to: localhost
+
+    - name: Odczyt tej samej notatki przez każdy serwer
+      ansible.builtin.uri:
+        url: "{{ base_url }}/api/notes"
+        return_content: true
+      register: notes
+      failed_when: note.json.id not in (notes.json | map(attribute='id') | list)
+      delegate_to: localhost
+
+    - name: Podsumowanie
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ health.json.status }}, wersja {{ health.json.version }}, widzi notatkę id={{ note.json.id }}"

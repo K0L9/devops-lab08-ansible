@@ -1,0 +1,7 @@
+---
+- name: Instalacja i uruchomienie aplikacji notes-app
+  hosts: web
+  roles:
+    - role: common
+      tags: [common]
+    - role: notes_app

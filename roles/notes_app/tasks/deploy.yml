@@ -1,0 +1,33 @@
+---
+- name: Utwórz użytkownika systemowego aplikacji
+  ansible.builtin.user:
+    name: "{{ app_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Utwórz katalog aplikacji
+  ansible.builtin.file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Skopiuj kod aplikacji
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ app_dir }}/"
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+  loop: [app, requirements.txt]
+  notify: Zrestartuj aplikację
+
+- name: Zainstaluj zależności w środowisku wirtualnym
+  ansible.builtin.pip:
+    requirements: "{{ app_dir }}/requirements.txt"
+    virtualenv: "{{ app_dir }}/venv"
+    virtualenv_command: python3 -m venv
+  notify: Zrestartuj aplikację

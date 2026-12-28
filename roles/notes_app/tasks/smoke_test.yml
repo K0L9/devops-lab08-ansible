@@ -1,0 +1,11 @@
+---
+- name: Wykonaj zaległe handlery (restart) przed testem
+  ansible.builtin.meta: flush_handlers
+
+- name: Poczekaj, aż aplikacja odpowie i połączy się z bazą
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ app_port }}/health"
+  register: smoke
+  until: smoke.status == 200
+  retries: 15
+  delay: 2

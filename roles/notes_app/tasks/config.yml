@@ -1,0 +1,18 @@
+---
+- name: Utwórz katalog konfiguracji
+  ansible.builtin.file:
+    path: "{{ app_conf_dir }}"
+    state: directory
+    owner: root
+    group: "{{ app_user }}"
+    mode: "0750"
+
+- name: Wygeneruj plik konfiguracyjny aplikacji
+  ansible.builtin.template:
+    src: notes-app.env.j2
+    dest: "{{ app_conf_dir }}/{{ app_name }}.env"
+    owner: root
+    group: "{{ app_user }}"
+    mode: "0640"
+  diff: false                   # plik zawiera hasło – nie pokazuj go przy --diff
+  notify: Zrestartuj aplikację

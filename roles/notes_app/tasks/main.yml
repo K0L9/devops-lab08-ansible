@@ -1,0 +1,29 @@
+---
+# Każda sekcja ma swój tag, np.: ansible-playbook playbook.yml --tags config
+- name: Pakiety systemowe
+  ansible.builtin.import_tasks: packages.yml
+  tags: [packages]
+
+- name: Kod aplikacji
+  ansible.builtin.import_tasks: deploy.yml
+  tags: [deploy]
+
+- name: Konfiguracja
+  ansible.builtin.import_tasks: config.yml
+  tags: [config]
+
+- name: Usługa systemowa
+  ansible.builtin.import_tasks: service.yml
+  tags: [service]
+
+- name: Logowanie
+  ansible.builtin.import_tasks: logging.yml
+  tags: [logging]
+
+- name: Monitoring
+  ansible.builtin.import_tasks: monitoring.yml
+  tags: [monitoring]
+
+- name: Test po wdrożeniu
+  ansible.builtin.import_tasks: smoke_test.yml
+  tags: [deploy, config, service, smoke]

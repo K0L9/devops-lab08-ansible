@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Aplikacja notes-app (Flask + gunicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ app_user }}
+Group={{ app_user }}
+WorkingDirectory={{ app_dir }}
+EnvironmentFile={{ app_conf_dir }}/{{ app_name }}.env
+ExecStart={{ app_dir }}/venv/bin/gunicorn --bind 0.0.0.0:{{ app_port }} --workers {{ app_workers }} "app:create_app()"
+# awaria procesu -> systemd uruchamia go ponownie po 3 s
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+StandardOutput=append:{{ app_log_dir }}/app.log
+StandardError=inherit
+# podstawowe ograniczenia bezpieczeństwa
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

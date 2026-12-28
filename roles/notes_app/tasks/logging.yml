@@ -1,0 +1,14 @@
+---
+- name: Skonfiguruj rotację logów
+  ansible.builtin.template:
+    src: logrotate.j2
+    dest: "/etc/logrotate.d/{{ app_name }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Włącz codzienny timer logrotate
+  ansible.builtin.systemd_service:
+    name: logrotate.timer
+    state: started
+    enabled: true

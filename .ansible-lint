@@ -1,0 +1,4 @@
+---
+# Krótkie nazwy zmiennych (app_port zamiast notes_app_port) – świadomie, dla czytelności
+skip_list:
+  - var-naming[no-role-prefix]

@@ -1,0 +1,9 @@
+---
+# Zmienne wspólne dla wszystkich hostów
+timezone: Europe/Warsaw
+
+db_name: notes
+db_user: notes
+db_host: "{{ hostvars[groups['db'][0]].ansible_host }}"
+# hasło pochodzi z pliku zaszyfrowanego przez Ansible Vault (vault.yml)
+db_password: "{{ vault_db_password }}"

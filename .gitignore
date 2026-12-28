@@ -1,0 +1,15 @@
+# Zaszyfrowany plik z hasłami i klucze – w repo jest tylko vault.yml.example
+inventory/group_vars/all/vault.yml
+*.pem
+id_*
+.vault_pass*
+# Python
+__pycache__/
+*.pyc
+.ansible/
+*.retry
+# Pliki pomocnicze LaTeX
+*.aux
+*.log
+*.out
+*.toc

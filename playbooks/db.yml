@@ -1,0 +1,8 @@
+---
+- name: Konfiguracja serwera bazy danych
+  hosts: db
+  roles:
+    - role: common
+      tags: [common]
+    - role: postgres
+      tags: [db]

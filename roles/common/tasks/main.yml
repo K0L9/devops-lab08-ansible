@@ -1,0 +1,11 @@
+---
+- name: Zainstaluj pakiety podstawowe
+  ansible.builtin.apt:
+    name: [curl, ca-certificates, tzdata, acl, logrotate]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ustaw strefę czasową
+  community.general.timezone:
+    name: "{{ timezone }}"

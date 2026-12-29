@@ -1,4 +1,4 @@
-% Sprawozdanie – DevOps, Laboratorium 8 (Ansible). Kompilacja: pdflatex x2
+% Sprawozdanie - DevOps, Laboratorium 8 (Ansible). Kompilacja: pdflatex x2
 \documentclass[11pt,a4paper]{article}
 \usepackage{../../tools/latex/devops-raport}
 
@@ -82,7 +82,7 @@ Pythona na hoście, więc odpowiedź \texttt{pong} potwierdza, że Ansible może
 
 \subsection{Struktura projektu (punkt 2)}
 
-\paragraph{2a--c. Katalogi.} Projekt ma katalog \texttt{playbooks} i pliki konfiguracyjne, a katalogi \texttt{tasks},
+\paragraph{2a-c. Katalogi.} Projekt ma katalog \texttt{playbooks} i pliki konfiguracyjne, a katalogi \texttt{tasks},
 \texttt{handlers}, \texttt{files} i \texttt{templates} są pogrupowane w \textbf{role}. To standardowy układ Ansible:
 rola to samodzielny klocek, którego można użyć ponownie w innym projekcie.
 
@@ -160,7 +160,7 @@ ProtectSystem=full
 
 \subsection{Uruchomienie playbooka (punkt 4)}
 
-\paragraph{4a. Pierwsze uruchomienie.} Przed uruchomieniem sprawdziłem składnię i styl (\texttt{ansible-lint}).
+\paragraph{4a. Pierwsze uruchomienie.} Przed uruchomieniem sprawdziłem składnię i styl kodu (\texttt{ansible-lint}).
 Na czystych hostach pełne wdrożenie trwało 4 min 23 s.
 
 \shot[0.9]{lab08_06_pierwsze_uruchomienie.png}{Koniec pierwszego przebiegu \texttt{ansible-playbook playbook.yml}: \texttt{failed=0} na wszystkich hostach}
